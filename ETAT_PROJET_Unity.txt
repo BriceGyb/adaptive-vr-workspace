@@ -1,0 +1,182 @@
+===============================================================================
+ ETAT DU PROJET - Adaptation des cibles en VR (fatigue / loi de Fitts)
+ Derniere mise a jour : 2026-12-28
+ But de ce fichier : donner tout le contexte a Claude Code (ou a moi-meme)
+ quand on reprend le travail, sur ce PC ou sur le PC du labo.
+===============================================================================
+
+-------------------------------------------------------------------------------
+1. LE PROJET EN BREF
+-------------------------------------------------------------------------------
+Projet de recherche (UQAC) encadre par Noureddine Lourimi (doctorant).
+Ma revue de litterature (Revue_litterature_Projet2) a ete validee.
+Etape suivante demandee : une premiere implementation dans Unity.
+
+Idee : en VR, reduire l'effort physique (fatigue du bras) en ADAPTANT LA
+POSITION DES PROCHAINES CIBLES (ex. les abaisser ou les rapprocher) selon les
+mouvements observes. On ne modifie PAS la representation des manettes.
+Regle importante : la cible est deplacee AVANT son apparition (entre deux
+selections), jamais pendant que l'utilisateur la vise.
+
+On part d'un projet existant de Yanis : une experience de loi de Fitts en VR.
+
+-------------------------------------------------------------------------------
+2. CE QUE DEMANDE L'ENCADRANT (resume de l'email)
+-------------------------------------------------------------------------------
+PREMIERE ETAPE (a faire maintenant) :
+  1. Recuperer et faire fonctionner le projet Unity existant.
+  2. Comprendre comment les positions des cibles sont definies et comment les
+     donnees sont enregistrees.
+  3. Identifier ou integrer un module d'adaptation sans changer la tache.
+  4. Coder une premiere version : ABAISSER les prochaines cibles d'une
+     distance reglable dans l'Inspector Unity (ex. 5 ou 10 cm).
+  5. Pouvoir basculer entre condition NORMALE et condition ADAPTEE
+     (activable/desactivable + amplitude reglable dans l'Inspector).
+  6. Verifier que les cibles se deplacent bien entre les essais et que les
+     mesures existantes fonctionnent toujours.
+
+PLUS TARD (pas maintenant) :
+  - Adaptation automatique basee sur les trajectoires : temps de selection,
+    longueur de trajectoire, vitesse moyenne, corrections/detours. Comparer
+    les dernieres selections aux premieres. Attention : un ralentissement
+    peut venir de la difficulte de la cible (distance, taille, direction),
+    pas forcement de la fatigue.
+  - Adaptation de distance (rapprocher les cibles).
+  - Comparer 3 conditions : Normal / Confortable fixe (cibles placees
+    confortablement des le depart) / Adaptatif.
+  - Mesures : temps, distance parcourue, forme des trajectoires, hauteur des
+    mouvements, erreurs, fatigue ressentie, et est-ce que l'utilisateur
+    remarque les changements.
+
+-------------------------------------------------------------------------------
+3. DEPOTS GIT ET BRANCHES  (IMPORTANT)
+-------------------------------------------------------------------------------
+- Depot original de Yanis : https://github.com/Yanis-Rnc/ProjectFatigue
+- MON depot (copie)      : https://github.com/BriceGyb/adaptive-vr-workspace
+
+!!! Le vrai code de l'experience est sur la branche "dev", PAS sur "main".
+    - main = seulement le template VR Unity + 3 petits scripts (inutile).
+    - dev  = experience Fitts complete (menu, calibration, cibles, CSV).
+    Les deux branches (main et dev) sont poussees sur mon depot.
+    TOUJOURS travailler sur "dev".
+
+Sur ce PC : C:\Users\gyebr\OneDrive\Desktop\Unity\ProjectFatigue
+  - branche locale "dev" active
+  - remote "origin" = depot de Yanis, remote "brice" = mon depot
+  - un "git stash" contient des modifs automatiques de Unity faites sur main
+    (sans importance)
+
+-------------------------------------------------------------------------------
+4. LOGICIELS
+-------------------------------------------------------------------------------
+- Unity 6000.3.6f1 (Unity 6.3 LTS) - c'est la version exacte du projet.
+- Unity Hub (le "lanceur" de Unity), licence Personal (gratuite) activee.
+- Plateforme : Windows 64-bit (Standalone) pour jouer via casque branche au PC.
+- Casque : Meta Quest du LABO (compte Meta du labo).
+- Liaison PC <-> casque : application "Meta Horizon Link" (ex "Quest Link"),
+  cable USB-C ou Air Link. Dans l'app : Parametres > General > OpenXR Runtime
+  > "Definir comme actif".
+- Sur mon PC je n'ai pas le compte Meta du labo -> on teste sur le PC du labo.
+
+-------------------------------------------------------------------------------
+5. COMMENT FONCTIONNE LE CODE (branche dev)
+-------------------------------------------------------------------------------
+Deroulement : MenuScene -> CalibrationScene -> ExperimentScene -> export CSV
+
+Scripts (Assets/Scripts/) :
+  - MenuManager.cs             : bouton Start -> charge CalibrationScene.
+  - CalibrationManager.cs      : 6 positions du bras (avant, pres du nez,
+                                 droite, gauche, haut, bas) validees avec la
+                                 gachette.
+  - CalibrationData.cs         : (static) calcule Center + RadiusDepth/
+                                 RadiusWidth/RadiusHeight.
+  - FittsLaw/FittsExperimentManager.cs : COEUR DE L'EXPERIENCE
+       * BuildSpawnSequence() : sequence FIXE de 13 positions autour du
+         centre calibre (haut/avant/bas/arriere, avant/droite/arriere/gauche,
+         haut/droite/bas/gauche, centre).
+       * SpawnNextTarget()    : prend la position suivante + taille aleatoire
+         (0.025 / 0.05 / 0.1 m) puis Instantiate la cible.
+       * TargetHit()          : calcule distance, ID de Fitts = log2(2D/W),
+         temps depuis la derniere cible, enregistre un HitRecord.
+       * StopExperiment()     : touche S (clavier) ou clic joystick (VR) ->
+         calcule stats + ExportCSV() puis retour au menu.
+       * ExportCSV()          : dossier FittsData_<date> sur le Bureau,
+         fichiers hits_<date>.csv et summary_<date>.csv (separateur ;).
+  - FittsLaw/FittsTarget.cs    : une cible, previent le manager quand touchee.
+  - VRRayInteractor.cs         : rayon tres court (0.05 m dans la scene)
+                                 depuis la manette, gachette = tir.
+  - Controls/ModeManager.cs    : le mode PC est COMMENTE -> VR force.
+  - Controls/DesktopPlayerController.cs / DesktopRayInteractor.cs : mode PC
+                                 (non utilise actuellement).
+Prefab de cible : Assets/Prefabs/FittsTarget.prefab
+
+OU BRANCHER LE MODULE D'ADAPTATION :
+  Dans FittsExperimentManager.SpawnNextTarget(), juste apres le calcul de
+  spawnPos et AVANT Instantiate :
+      Vector3 spawnPos = _spawnSequence[...];
+      spawnPos = adaptation.Apply(spawnPos);   // <- ici
+  Prevu : un script TargetAdaptation.cs avec dans l'Inspector :
+      - Condition (enum) : Normal / AdaptationVerticale
+        (plus tard : ConfortableFixe / Adaptatif)
+      - verticalOffset (m), ex 0.05
+      - option : abaisser seulement les cibles au-dessus du centre, ou toutes
+  + ajouter au CSV : condition, position d'origine, position reelle (x,y,z).
+
+-------------------------------------------------------------------------------
+6. PROBLEMES TROUVES DANS LE CODE DE BASE (non corriges pour l'instant)
+-------------------------------------------------------------------------------
+  a) Tirs reussis comptes 2 fois : VRRayInteractor appelle
+     RegisterShot(true) PUIS t.OnTargetHit() qui rappelle RegisterShot(true).
+     -> error_rate sous-estime.
+  b) A verifier : 2 VRRayInteractor dans ExperimentScene (un par main),
+     chacun lit les gachettes des DEUX mains -> appuyer a droite peut aussi
+     faire "tirer" la main gauche = un rate en trop.
+  c) Les TRAJECTOIRES ne sont PAS enregistrees (seulement temps/distance
+     entre cibles). Il faudra ajouter un enregistrement de la position de la
+     manette a chaque frame pour la partie "trajectoires".
+     -> l'email suppose que ces mesures existent : a signaler a l'encadrant.
+  d) La position (hauteur) des cibles est stockee mais pas exportee au CSV.
+  e) Build Settings : la 1re scene active est ExperimentScene (pas le menu).
+     Dans l'editeur : TOUJOURS ouvrir MenuScene avant Play, sinon pas de
+     calibration et les cibles apparaissent au sol.
+
+Statut : le projet s'ouvre dans Unity 6000.3.6f1 sans erreur rouge (juste
+un avertissement jaune sur l'ancien Input Manager, sans importance).
+Config OpenXR PC verifiee (profils manettes Oculus Touch / Touch Plus OK).
+Pas encore teste dans le casque.
+
+-------------------------------------------------------------------------------
+7. PROCEDURE SUR LE PC DU LABO
+-------------------------------------------------------------------------------
+  1. Installer Unity Hub + Unity 6000.3.6f1 (si pas deja la).
+     Se connecter a Unity Hub, licence Personal.
+  2. Recuperer le projet (branche dev) dans un terminal :
+        git clone -b dev https://github.com/BriceGyb/adaptive-vr-workspace.git
+     (ou telecharger le ZIP de la branche dev sur GitHub)
+  3. Unity Hub > Projets > Ajouter > Ajouter depuis le disque > choisir le
+     dossier. Verifier version 6000.3.6f1 et plateforme Windows 64-bit.
+     1re ouverture = 5 a 10 min.
+  4. Verifier que Meta Horizon Link est installe, connecte, et defini comme
+     runtime OpenXR actif. Brancher le casque, lancer Link dans le casque.
+  5. Dans Unity : Assets/Scenes > double-clic MenuScene > onglet Console
+     (pas de rouge ?) > Play > mettre le casque.
+  6. Tester : Start -> calibration (6 gachettes) -> toucher les cibles avec
+     le bout de la manette + gachette -> clic joystick (ou S) pour arreter.
+  7. Verifier les CSV dans Bureau\FittsData_<date>\ (error_rate coherent ?).
+
+-------------------------------------------------------------------------------
+8. PROCHAINES ETAPES
+-------------------------------------------------------------------------------
+  [ ] Tester le code de base dans le casque (PC du labo).
+  [ ] (Option) Corriger les bugs a) et b) avant d'ajouter le module.
+  [ ] Coder TargetAdaptation.cs (adaptation verticale) + bascule
+      Normal/Adapte dans l'Inspector.
+  [ ] Ajouter au CSV : condition + positions des cibles.
+  [ ] Verifier dans le casque que les cibles descendent bien entre essais.
+  [ ] Plus tard : enregistrer les trajectoires de la manette.
+  [ ] Plus tard : adaptation automatique + 3 conditions.
+
+-------------------------------------------------------------------------------
+ POUR CLAUDE CODE : lire ce fichier en entier avant de continuer.
+ Repondre en francais, expliquer simplement (je debute en Unity/Git).
+===============================================================================
